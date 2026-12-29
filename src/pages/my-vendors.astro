@@ -26,7 +26,8 @@ const regNames = Object.fromEntries(Object.entries(REGIONS).map(([k,r]) => [k, r
     <div id="ml-email" class="hidden mt-12 rounded-3xl bg-spruce-900 text-ivory p-8">
       <h2 class="display text-2xl mb-2">Email me <span class="serif-i">my list</span></h2>
       <p class="text-sm text-ivory/70 mb-5">We'll send your saved vendors with links. Subject line: "Your saved Colorado elopement vendors".</p>
-      <form method="post" action="/api/savelist" class="flex flex-wrap gap-2.5" id="ml-form">
+      <form method="post" action="/api/savelist" class="flex flex-wrap gap-2.5" id="ml-form" data-formtoken>
+        <div aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;"><label>Company website <input type="text" name="company_site" tabindex="-1" autocomplete="off" /></label></div>
         <input type="hidden" name="slugs" id="ml-slugs" />
         <input type="email" name="email" required placeholder="you@example.com" class="flex-1 min-w-[210px] rounded-full px-5 py-3 text-ink text-sm bg-ivory placeholder-ink/40 outline-none focus:ring-2 focus:ring-gold" />
         <button class="rounded-full bg-clay-500 hover:bg-clay-600 px-6 py-3 text-sm font-medium transition-colors">Send My List</button>

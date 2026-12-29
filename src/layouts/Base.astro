@@ -132,11 +132,11 @@ const on = (p: string) => path === p || path.startsWith(p + '/');
         if (act === '/api/subscribe') cegTrack('newsletter_signup', L.pathname, 'newsletter_signup', { form_location: L.pathname });
         else if (act === '/api/claim') { var i = f.querySelector('[name=vendor_slug]'), s = i ? i.value : ''; cegTrack('claim_started', s || L.pathname, 'claim_start', s ? { vendor_slug: s } : {}); }
       }, true);
-      // Planning kit forms: fetch the signed form token when a form scrolls into view (or gets focus) and put it in
+      // Planning kit, saved list and sign in link forms: fetch the signed form token when a form scrolls into view (or gets focus) and put it in
       // a hidden field. /api/subscribe needs it; without it the server shows a one button step page instead
       // (src/lib/subscribe-guard.ts).
       D.addEventListener('DOMContentLoaded', function(){
-        var fs = D.querySelectorAll('form[data-subscribe]'); if (!fs.length || !W.fetch) return;
+        var fs = D.querySelectorAll('form[data-subscribe],form[data-formtoken]'); if (!fs.length || !W.fetch) return;
         var asked = false;
         function go(){
           if (asked) return; asked = true;

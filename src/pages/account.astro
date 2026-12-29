@@ -30,7 +30,7 @@ const regNames = Object.fromEntries(Object.entries(REGIONS).map(([k,r]) => [k, r
             </div>
             <div class="mt-5 pt-4 border-t border-hairline">
               <button id="au-maglink" class="text-xs text-ink/50 underline underline-offset-4 hover:text-ink">Forgot password, or prefer no password? Email me a sign in link</button>
-              <form method="post" action="/api/auth-request" id="au-magform" class="hidden mt-3 flex gap-2">
+              <form method="post" action="/api/auth-request" id="au-magform" class="hidden mt-3 flex gap-2" data-formtoken>
                 <input type="text" name="website_url" tabindex="-1" autocomplete="off" class="hidden" aria-hidden="true" />
                 <input type="hidden" name="slugs" id="si-slugs" />
                 <input type="email" name="email" id="au-magemail" required placeholder="you@example.com" class="flex-1 rounded-full px-4 py-2.5 text-sm bg-ivory border border-hairline" />

@@ -98,13 +98,28 @@ const SMALL = 'font-size:14px;color:#6b665e;margin:0 0 18px;';
 export const PDF_URL = `${SITE}/kit/colorado-elopement-planning-kit.pdf`;
 
 // Step two of a signup that arrived without a valid form token. Status 428: nothing was stored or sent.
-export function stepPage(email: string, source: string): Response {
-  return htmlPage('One more step', `<p style="${P}">Send the planning kit to ${escH(email)}? Press the button to go on.</p>
-<form method="post" action="/api/subscribe" style="margin:0 0 18px;">
-<input type="hidden" name="email" value="${escH(email)}"><input type="hidden" name="source" value="${escH(source)}"><input type="hidden" name="st" value="${escH(makeStepToken(email))}">
+// The same page guards /api/savelist and /api/auth-request (2026-12-29): `action` is the route to post back to,
+// `ask` the question shown, `extra` any hidden fields the form needs to carry through.
+export function stepPage(email: string, source: string, opts: { action?: string; ask?: string; button?: string; extra?: Record<string, string>; note?: string } = {}): Response {
+  const action = opts.action || '/api/subscribe';
+  const ask = opts.ask || `Send the planning kit to ${escH(email)}? Press the button to go on.`;
+  const extra = Object.entries(opts.extra || {}).map(([k, v]) => `<input type="hidden" name="${escH(k)}" value="${escH(v)}">`).join('');
+  const note = opts.note ?? `You can also <a href="${PDF_URL}" style="color:#2f4a3f;">open the PDF now</a>.`;
+  return htmlPage('One more step', `<p style="${P}">${ask}</p>
+<form method="post" action="${escH(action)}" style="margin:0 0 18px;">
+<input type="hidden" name="email" value="${escH(email)}"><input type="hidden" name="source" value="${escH(source)}"><input type="hidden" name="st" value="${escH(makeStepToken(email))}">${extra}
 <div aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;"><label>Company website <input type="text" name="company_site" tabindex="-1" autocomplete="off"></label></div>
-<button type="submit" style="${BTN}">Yes, Send It</button></form>
-<p style="${SMALL}">We ask this once so that nobody can sign up an address that is not theirs. You can also <a href="${PDF_URL}" style="color:#2f4a3f;">open the PDF now</a>.</p>`, 428);
+<button type="submit" style="${BTN}">${escH(opts.button || 'Yes, Send It')}</button></form>
+<p style="${SMALL}">We ask this once so that nobody can use an address that is not theirs. ${note}</p>`, 428);
+}
+
+// Shared gate for the two other forms that mail whatever address is typed (/api/savelist, /api/auth-request):
+// strict address pattern, signed form or step token, then the caps in ceg_form_gate (per address hash, per
+// recipient and overall, blocked domains). Returns 'send' only when a mail may go out.
+export const STRICT_EMAIL_RE = /^[a-z0-9._%+'-]{1,64}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
+export function formTokenState(form: FormData, email: string): TokenState {
+  const st = String(form.get('st') || '');
+  return st ? checkStepToken(st, email) : checkFormToken(String(form.get('tk') || ''));
 }
 
 export function confirmButtonPage(token: string, email: string): Response {
