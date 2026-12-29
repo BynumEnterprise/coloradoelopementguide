@@ -132,6 +132,25 @@ const on = (p: string) => path === p || path.startsWith(p + '/');
         if (act === '/api/subscribe') cegTrack('newsletter_signup', L.pathname, 'newsletter_signup', { form_location: L.pathname });
         else if (act === '/api/claim') { var i = f.querySelector('[name=vendor_slug]'), s = i ? i.value : ''; cegTrack('claim_started', s || L.pathname, 'claim_start', s ? { vendor_slug: s } : {}); }
       }, true);
+      // Planning kit forms: fetch the signed form token when a form scrolls into view (or gets focus) and put it in
+      // a hidden field. /api/subscribe needs it; without it the server shows a one button step page instead
+      // (src/lib/subscribe-guard.ts).
+      D.addEventListener('DOMContentLoaded', function(){
+        var fs = D.querySelectorAll('form[data-subscribe]'); if (!fs.length || !W.fetch) return;
+        var asked = false;
+        function go(){
+          if (asked) return; asked = true;
+          W.fetch('/api/subscribe-token', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(j){
+            if (!j || !j.t) { asked = false; return; }
+            for (var i = 0; i < fs.length; i++) { var h = fs[i].querySelector('input[name=tk]'); if (!h) { h = D.createElement('input'); h.type = 'hidden'; h.name = 'tk'; fs[i].appendChild(h); } h.value = j.t; }
+          }).catch(function(){ asked = false; });
+        }
+        if ('IntersectionObserver' in W) {
+          var io = new IntersectionObserver(function(es){ for (var i = 0; i < es.length; i++) if (es[i].isIntersecting) { io.disconnect(); go(); break; } }, { rootMargin: '300px' });
+          for (var i = 0; i < fs.length; i++) io.observe(fs[i]);
+        } else go();
+        for (var k = 0; k < fs.length; k++) fs[k].addEventListener('focusin', go);
+      });
       // Vendor account signups happen in the dashboard script, which pings /api/vendor-signup-notify on success.
       if (W.fetch) { var of = W.fetch; W.fetch = function(u){ try { var s = typeof u === 'string' ? u : (u && u.url) || ''; if (s.indexOf('/api/vendor-signup-notify') > -1) cegTrack('vendor_signup', L.pathname, 'sign_up', { method: 'vendor_account' }); } catch(e){} return of.apply(this, arguments); }; }
     })();

@@ -1,6 +1,7 @@
 ---
 // /kit landing page for the Colorado Elopement Planning Kit (the PDF lives at /kit/colorado-elopement-planning-kit.pdf).
-// The signup uses the shared EmailCapture form and /api/subscribe (kit email plus the three note nurture). With JS the
+// The signup uses the shared EmailCapture form and /api/subscribe (double opt in: one confirm email, then the kit email
+// plus the three note nurture). With JS the
 // form posts in place and reveals the direct download; without JS it falls back to /thanks?kit=1, which links the PDF too.
 import Base from '../layouts/Base.astro';
 import EmailCapture from '../components/EmailCapture.astro';
@@ -32,7 +33,7 @@ const ld = {
     </div>
     <div id="kit-done" class="hidden mt-8 rounded-2xl border border-hairline bg-parchment/70 p-6 md:p-7" role="status">
       <div class="display text-xl md:text-2xl leading-snug">You are in. Here is your <span class="serif-i">kit</span></div>
-      <p class="text-sm text-ink/65 mt-2 leading-relaxed">A copy is on its way to your inbox too, with the subject line "Your Colorado elopement planning kit".</p>
+      <p class="text-sm text-ink/65 mt-2 leading-relaxed">One step left for the emailed copy and the planning notes: we sent a message with the subject line "Confirm your email for the Colorado elopement planning kit". Press the link in it and they follow.</p>
       <a href={PDF} target="_blank" rel="noopener" class="inline-block mt-4 rounded-full bg-ink text-ivory hover:bg-spruce-800 px-6 py-3 text-sm font-semibold transition-colors">Download The Kit (PDF)</a>
     </div>
 
@@ -69,6 +70,7 @@ const ld = {
         fetch(f.action, { method: 'POST', body: new FormData(f) })
           .then(function (r) {
             if (r.url && r.url.indexOf('e=invalid') !== -1) { if (btn) { btn.disabled = false; btn.textContent = 'Get The Planning Kit'; } alert('That email address did not look right. Please check it.'); return; }
+            if (r.status !== 200 || !r.url || r.url.indexOf('/thanks') === -1) { f.submit(); return; }
             wrap.classList.add('hidden'); document.getElementById('kit-done').classList.remove('hidden');
           })
           .catch(function () { f.submit(); });
