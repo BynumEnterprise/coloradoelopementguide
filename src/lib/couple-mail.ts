@@ -3,7 +3,7 @@
 // day 12 vendor team, plus one planner nudge for couples who saved no vendors after 2 days.
 // Every body passes naturalCheck and carries the Denver address and a one click unsubscribe link.
 import { textToHtml, deliver, type MailResult } from './mail';
-import { naturalCheck, tagLinks, POSTAL_ADDRESS, SITE_URL, displayName, categoryPlural, regionName, fmtDateLong } from './outreach';
+import { naturalCheck, renderOurs, tagLinks, POSTAL_ADDRESS, SITE_URL, displayName, categoryPlural, regionName, fmtDateLong } from './outreach';
 import { REGIONS, CATEGORIES } from './taxonomy';
 
 export const KIT_URL = `${SITE_URL}/kit/colorado-elopement-planning-kit.pdf`;
@@ -194,23 +194,26 @@ export type ConfirmIn = {
 export function renderInquiryConfirm(q: ConfirmIn): { subject: string; text: string; html: string } {
   const business = displayName(q.vendor.name);
   const page = `${SITE_URL}/vendor/${q.vendor.slug}/`;
-  let next: string;
+  let next: (email: string) => string;
   if (q.mode === 'account') {
-    next = `${business} manages their listing with us, so your note went straight to their inbox. When they reply, it comes to you here at ${q.email}. If a few days pass with no answer, check your spam folder, then try their page again:\n${page}`;
+    next = email => `${business} manages their listing with us, so your note went straight to their inbox. When they reply, it comes to you here at ${email}. If a few days pass with no answer, check your spam folder, then try their page again:\n${page}`;
   } else {
     const ways = [q.vendor.website ? `Website: ${q.vendor.website}` : '', q.vendor.phone ? `Phone: ${q.vendor.phone}` : ''].filter(Boolean).join('\n');
     const lead = q.mode === 'notice'
       ? `${business} has not set up their free account with us yet, so we passed a note along letting them know a couple asked about their availability. Your email address stays with us until they claim the listing.`
       : `We do not have a direct email address for ${business} yet, so we are holding your note for them.`;
-    next = `${lead} The quickest way to reach them is the website or phone listed on their page:\n${page}${ways ? `\n\n${ways}` : ''}`;
+    next = () => `${lead} The quickest way to reach them is the website or phone listed on their page:\n${page}${ways ? `\n\n${ways}` : ''}`;
   }
   const sims = q.similar.slice(0, 3);
   const where = sims.every(s => s.sub_region === q.vendor.sub_region) ? regionName(q.vendor.sub_region) : null;
   const simBlock = sims.length
     ? `While you wait, here are ${sims.length === 1 ? 'one other' : sims.length === 2 ? 'two other' : 'three other'} ${categoryPlural(q.vendor.category)}${where ? ` couples look at for ${where}` : ' couples also look at'}:\n\n${sims.map(s => `${displayName(s.name)}\n${SITE_URL}/vendor/${s.slug}/`).join('\n\n')}\n\n`
     : '';
-  const subject = `Your note to ${business} is on its way`;
-  const text = `${greeting(q.names)}
+  const allow = [q.vendor.name, business, q.vendor.website || '', q.vendor.phone || '', ...sims.flatMap(s => [s.name, displayName(s.name)])];
+  // The couple's own names, address and message are placeholders during the check (renderOurs).
+  const { subject, text } = renderOurs(`confirm (${q.vendor.slug})`, { names: q.names, email: q.email, message: q.message }, allow, f => ({
+    subject: `Your note to ${business} is on its way`,
+    text: `${greeting(f.names)}
 
 Thanks for sending your note through Colorado Elopement Guide. Here is a copy of what went to ${business}.
 
@@ -218,9 +221,9 @@ Wedding date: ${fmtDateLong(q.weddingDate) || 'not given'}
 Guests: ${q.guests ?? 'not given'}
 
 Your message:
-${q.message}
+${f.message}
 
-What happens next. ${next}
+What happens next. ${next(f.email)}
 
 ${simBlock}Tap the heart on any vendor to save them to your free planner, which keeps your shortlist, quotes and budget in one place:
 ${SITE_URL}/account/
@@ -232,10 +235,8 @@ Colorado Elopement Guide
 ${POSTAL_ADDRESS}
 
 You are getting this one email because you sent an inquiry on coloradoelopementguide.com. We did not add you to any list.
-`;
-  const allow = [q.vendor.name, business, q.names, q.email, q.message, q.vendor.website || '', q.vendor.phone || '', ...sims.flatMap(s => [s.name, displayName(s.name)])];
-  naturalCheck(subject, `confirm subject (${q.vendor.slug})`, allow);
-  naturalCheck(text, `confirm body (${q.vendor.slug})`, allow);
+`
+  }));
   return { subject, text, html: tagLinks(textToHtml(text), 'inquiry_confirm', 'couple') };
 }
 
@@ -250,32 +251,34 @@ export type MatchConfirmIn = {
 export function renderMatchConfirm(q: MatchConfirmIn): { subject: string; text: string; html: string } {
   const n = q.vendors.length;
   const count = n === 1 ? 'one vendor' : n === 2 ? 'two vendors' : 'three vendors';
-  const blocks = q.vendors.map(v => {
+  const blocks = (email: string) => q.vendors.map(v => {
     const business = displayName(v.name);
     const page = `${SITE_URL}/vendor/${v.slug}/`;
     const cat = (CATEGORIES[v.category]?.singular || 'vendor').replace(/&/g, 'and');
     let how: string;
-    if (v.mode === 'account') how = `${business} manages their listing with us, so your note went straight to their inbox and their reply comes to you at ${q.email}.`;
+    if (v.mode === 'account') how = `${business} manages their listing with us, so your note went straight to their inbox and their reply comes to you at ${email}.`;
     else if (v.mode === 'notice') how = `${business} has not set up their free account yet. We let them know a couple asked about their date; your email address stays with us until they claim the listing. The quickest way to reach them in the meantime is the website or phone on their page.`;
     else how = `We do not have a direct email for ${business} yet, so we are holding your note for them. Their website or phone is on their page.`;
     const ways = [v.website ? `Website: ${v.website}` : '', v.phone ? `Phone: ${v.phone}` : ''].filter(Boolean).join('\n');
     return `${business} (${cat})\n${page}\n${how}${ways && v.mode !== 'account' ? `\n${ways}` : ''}`;
   }).join('\n\n');
   const where = q.region ? regionName(q.region) : null;
-  const subject = `Your note is on its way to ${count}`;
-  const text = `${greeting(q.names)}
+  const allow = q.vendors.flatMap(v => [v.name, displayName(v.name), v.website || '', v.phone || '']);
+  const { subject, text } = renderOurs('match confirm', { names: q.names, email: q.email, message: q.message, budget: q.budget || '' }, allow, f => ({
+    subject: `Your note is on its way to ${count}`,
+    text: `${greeting(f.names)}
 
 Thanks for using Colorado Elopement Guide. The same note went to ${count}${where ? ` for ${where}` : ''}. Here is who got it and what happens next.
 
-${blocks}
+${blocks(f.email)}
 
 A copy of what you sent:
 
 Wedding date: ${fmtDateLong(q.weddingDate) || 'flexible'}
 Guests: ${q.guests ?? 'not given'}
-Budget: ${q.budget || 'not given'}
+Budget: ${f.budget || 'not given'}
 
-${q.message}
+${f.message}
 
 Give them a few days. If nobody has answered by then, check your spam folder, then try the website or phone on each vendor's page. Tap the heart on any vendor to save them to your free planner, which keeps your shortlist, quotes and budget in one place:
 ${SITE_URL}/account/
@@ -287,9 +290,39 @@ Colorado Elopement Guide
 ${POSTAL_ADDRESS}
 
 You are getting this one email because you sent a note on coloradoelopementguide.com. We did not add you to any list.
-`;
-  const allow = [q.names, q.email, q.message, q.budget || '', ...q.vendors.flatMap(v => [v.name, displayName(v.name), v.website || '', v.phone || ''])];
-  naturalCheck(subject, 'match confirm subject', allow);
-  naturalCheck(text, 'match confirm body', allow);
+`
+  }));
   return { subject, text, html: tagLinks(textToHtml(text), 'match_confirm', 'couple') };
+}
+
+// One short note to a couple whose inquiry reached a claimed vendor late because the email failed on our side
+// (audit 2026-12-29: inquiries 47 to 50 sat four weeks). Sent once, right after the delayed copies go out
+// (trust-mail releasePendingInquiries). Transactional: it is about a note they sent, and no list is involved.
+export type DelayNoteIn = { names: string; sentOn: string | null; vendors: { slug: string; name: string }[] };
+export function renderDelayNote(q: DelayNoteIn): { subject: string; text: string; html: string } {
+  const n = q.vendors.length;
+  const count = n === 1 ? 'one vendor' : `${n} vendors`;
+  const list = q.vendors.map(v => `${displayName(v.name)}\n${SITE_URL}/vendor/${v.slug}/`).join('\n\n');
+  const when = fmtDateLong(q.sentOn);
+  const allow = q.vendors.flatMap(v => [v.name, displayName(v.name)]);
+  const { subject, text } = renderOurs('delay note', { names: q.names }, allow, f => ({
+    subject: `Your note to ${count} was delayed on our side`,
+    text: `${greeting(f.names)}
+
+${when ? `On ${when} you` : 'A while ago you'} sent a note through Colorado Elopement Guide. A fault on our side kept it from reaching ${n === 1 ? 'the vendor' : 'the vendors'} below, and we only found it today. It has now been delivered to ${n === 1 ? 'them' : 'each of them'}, with your email address so they can answer you directly. I am sorry for the delay.
+
+${list}
+
+If you also wrote to a vendor who is not listed here, we do not have a direct email address for them, so the quickest way to reach them is the website or phone on their page.
+
+If you have already booked someone, there is nothing you need to do. If anything here looks wrong, reply to this email. It comes to me.
+
+Ryan
+Colorado Elopement Guide
+${POSTAL_ADDRESS}
+
+You are getting this one email because you sent an inquiry on coloradoelopementguide.com. We did not add you to any list.
+`
+  }));
+  return { subject, text, html: tagLinks(textToHtml(text), 'inquiry_delay_note', 'couple') };
 }

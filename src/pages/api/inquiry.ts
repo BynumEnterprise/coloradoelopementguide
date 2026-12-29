@@ -83,11 +83,12 @@ export const POST: APIRoute = async ({ request }) => {
   } catch (e) { console.error('inquiry delivery failed', e); note = `delivery error: ${String(e).slice(0, 200)}`; }
   try { await rpc('ceg_inquiry_mark', { p_secret: secret, p_id: res.id, p_notified: notified }); } catch (e) { console.error('inquiry mark failed', e); }
 
-  // Owner notice: one line. Couple text is allowed through naturalCheck; only our wording is checked.
+  // Owner notice: one line.
   try {
     const subj = `[CEG] Inquiry ${res.id} for ${v.name}`;
     const line = `Inquiry ${res.id} for ${v.name} (${v.status}) from ${names} <${email}>: ${note}.`;
-    naturalCheck(line, 'owner inquiry line', [v.name, names, email, note]);
+    // Only our wording is checked; the couple's names and address and the delivery note are placeholders.
+    naturalCheck(`Inquiry ${res.id} for ${v.name} (${v.status}) from Their names <someone@example.com>: note.`, 'owner inquiry line', [v.name]);
     await sendMailResult('transactional', OWNER_EMAIL, subj, line);
   } catch (e) { console.error('owner notice failed', e); }
 

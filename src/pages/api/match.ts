@@ -165,7 +165,7 @@ export const POST: APIRoute = async ({ request }) => {
   try {
     const subj = `[CEG] Match: ${sent.length} ${sent.length === 1 ? 'inquiry' : 'inquiries'} from ${names}`;
     const text = `${names} <${email}> used /match/ (${region || 'region not decided'}, ${categories.join(', ')}${band ? `, ${band.label}` : ''}) and reached ${sent.length} ${sent.length === 1 ? 'vendor' : 'vendors'}.\n\n${lines.join('\n')}${skipped.length ? `\n\nSkipped: ${skipped.map(s => `${s.slug} (${s.reason})`).join(', ')}` : ''}${state.stop ? `\n\nStopped early: ${state.stop}` : ''}`;
-    naturalCheck(text, 'owner match line', [names, email, region || '', ...lines, ...categories, band?.label || '', ...skipped.map(s => s.slug)]);
+    naturalCheck(`Their names <someone@example.com> used /match/ and reached ${sent.length} ${sent.length === 1 ? 'vendor' : 'vendors'}.`, 'owner match line');
     await sendMailResult('transactional', OWNER_EMAIL, subj, text);
   } catch (e) { console.error('owner notice failed', e); }
 

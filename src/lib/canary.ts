@@ -30,8 +30,10 @@ export async function runCanary(secret: string, dry: boolean) {
     return `vendor ${setup.vendor_id}`;
   });
 
-  const names = 'Canary Test Couple';
-  const message = 'Weekly canary inquiry. We are checking the inquiry path end to end; please ignore.';
+  // The couple's words are deliberately hostile to naturalCheck (their own name, exclamation marks, every kind of
+  // dash, an AI tell, bold marks, an emoji): none of it may block delivery (audit 2026-12-29, inquiries 47 to 50).
+  const names = 'Canary Test-Couple!';
+  const message = 'Hi! My name is Canary Test-Couple! and we are thrilled -- truly \u2014 to elope on a week\u2010day \u2013 **please** ignore this weekly canary inquiry \u{1F600}. Thank you!';
   let sub: any = null;
   await step('inquiry_submit', async () => {
     sub = await rpc<any>('ceg_inquiry_submit', { p_secret: secret, p_slug: CANARY_SLUG, p_names: names, p_email: CANARY_COUPLE,
@@ -45,7 +47,11 @@ export async function runCanary(secret: string, dry: boolean) {
     if (!sub?.vendor) throw new Error('no inquiry');
     const v = sub.vendor;
     const m = inquiryVendorEmail({ slug: v.slug, vendorName: v.name, names, email: CANARY_COUPLE, weddingDate: null, guests: 2, message, sub_region: v.sub_region, category: v.category });
-    if (!m.text.includes(CANARY_COUPLE) || !m.text.includes(message)) throw new Error('notice body missing couple details');
+    if (!m.text.includes(CANARY_COUPLE) || !m.text.includes(message) || !m.subject.includes(names)) throw new Error('notice body missing couple details');
+    // Same row as a delayed resend (account mode, never emailed): the opening line must own the delay.
+    const d = inquiryVendorEmail({ slug: v.slug, vendorName: v.name, names, email: CANARY_COUPLE, weddingDate: null, guests: 2, message, sub_region: v.sub_region, category: v.category, sentAt: '2026-12-01', delayed: true });
+    if (!d.text.includes('A fault on our side') || !d.text.includes(message)) throw new Error('delayed notice body wrong');
+    return 'rendered with hostile couple text';
   });
 
   await step('inquiry_mark', async () => {

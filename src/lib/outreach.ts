@@ -60,7 +60,10 @@ const EMOJI_RE = /\p{Extended_Pictographic}/u;
 export function naturalCheck(text: string, label = 'text', allow: string[] = []): string {
   // Business names are allowed to contain words from the AI tell list (a vendor called Elevate Photography is not an AI tell).
   let prose = text.replace(URL_RE, ' ');
-  for (const a of allow) { if (a && a.trim()) prose = prose.split(a).join(' '); }
+  // Longest first (audit 2026-12-29): the couple's message usually contains their own name. Removing the name first
+  // changed the message so it no longer matched, and its exclamation mark or dash then failed the check. That is how
+  // inquiries 47 to 50 (Dec 1) were never emailed to four claimed vendors.
+  for (const a of [...allow].sort((x, y) => (y?.length || 0) - (x?.length || 0))) { if (a && a.trim()) prose = prose.split(a).join(' '); }
   const m = DASH_RE.exec(prose);
   if (m) throw new Error(`naturalCheck ${label}: dash near "${prose.slice(Math.max(0, m.index - 25), m.index + 25).replace(/\s+/g, ' ')}"`);
   if (prose.includes('--')) throw new Error(`naturalCheck ${label}: double hyphen`);
@@ -77,6 +80,21 @@ export function naturalCheck(text: string, label = 'text', allow: string[] = [])
   if (prose.includes('**')) throw new Error(`naturalCheck ${label}: markdown bold`);
   if (/<\s*(b|strong)\b/i.test(prose)) throw new Error(`naturalCheck ${label}: bold tag`);
   return text;
+}
+
+// Other people's words never decide whether an email goes out (audit 2026-12-29). A couple's names, address and
+// message are rendered as plain placeholders for the check, so naturalCheck reads only the wording we wrote around
+// them, and the real values are filled in afterwards. Before this, a couple who wrote their own name plus an
+// exclamation mark or a dash had the inquiry dropped (inquiries 47 to 50). `tpl` must be a pure function of its fields.
+const PLACEHOLDER: Record<string, string> = { email: 'someone@example.com' };
+export function renderOurs<K extends string>(label: string, theirs: Record<K, string>, allow: string[],
+  tpl: (f: Record<K, string>) => { subject: string; text: string }): { subject: string; text: string } {
+  const ph = {} as Record<K, string>;
+  for (const k of Object.keys(theirs) as K[]) ph[k] = PLACEHOLDER[k] || `Their${k}`;
+  const probe = tpl(ph);
+  naturalCheck(probe.subject, `${label} subject`, allow);
+  naturalCheck(probe.text, `${label} body`, allow);
+  return tpl(theirs);
 }
 
 // Business names as they should appear in prose: no dashes, pipes or slashes as separators, no shouting marks.
@@ -368,25 +386,31 @@ export function fmtMonthYear(iso: string | null | undefined): string | null {
 
 export type InquiryIn = { slug: string; vendorName: string; names: string; email: string; weddingDate: string | null; guests: number | null; message: string; sub_region: string; category: string;
   // Set only when an older inquiry is released to a newly claimed account (trust-mail releasePendingInquiries).
-  sentAt?: string | null };
+  sentAt?: string | null;
+  // Set with sentAt when the vendor already had an account and the email failed on our side (retry of an account
+  // mode inquiry that was never emailed). The opening line then says so plainly.
+  delayed?: boolean };
 
 // Full inquiry to a claimed or Featured vendor's account email. Reply To is the couple.
 export function inquiryVendorEmail(q: InquiryIn, repliedLink?: string): { subject: string; text: string; html: string } {
   const business = displayName(q.vendorName);
-  const subject = `New inquiry from ${q.names} via Colorado Elopement Guide`;
   const sentOn = q.sentAt ? fmtDateLong(q.sentAt) : null;
-  const earlier = sentOn ? ` They sent it on ${sentOn}, before your account was set up, so this is the first time the full message has reached you.` : '';
-  const text = `Hello ${business},
+  const earlier = !sentOn ? ''
+    : q.delayed ? ` They sent it on ${sentOn}. A fault on our side kept it from reaching you until today, and we are sorry for the delay.`
+    : ` They sent it on ${sentOn}, before your account was set up, so this is the first time the full message has reached you.`;
+  const m = renderOurs(`inquiry (${q.slug})`, { names: q.names, email: q.email, message: q.message }, [q.vendorName, business], f => ({
+    subject: `New inquiry from ${f.names} via Colorado Elopement Guide`,
+    text: `Hello ${business},
 
-A couple sent this through your listing on Colorado Elopement Guide.${earlier} Reply to this email and your answer goes straight to them at ${q.email}.
+A couple sent this through your listing on Colorado Elopement Guide.${earlier} Reply to this email and your answer goes straight to them at ${f.email}.
 
-Names: ${q.names}
-Email: ${q.email}
+Names: ${f.names}
+Email: ${f.email}
 Wedding date: ${fmtDateLong(q.weddingDate) || 'not given'}
 Guests: ${q.guests ?? 'not given'}
 
 Their message:
-${q.message}
+${f.message}
 
 ${repliedLink ? `Once you have written back, open this link and press the button to mark it as replied so we stop reminding you:
 ${repliedLink}
@@ -395,11 +419,9 @@ ${repliedLink}
 
 Colorado Elopement Guide
 ${POSTAL_ADDRESS}
-`;
-  const allow = [q.vendorName, business, q.names, q.email, q.message];
-  naturalCheck(subject, `inquiry subject (${q.slug})`, allow);
-  naturalCheck(text, `inquiry body (${q.slug})`, allow);
-  return { subject, text, html: tagLinks(textToHtml(text), q.sentAt ? 'inquiry_released' : 'inquiry_vendor', 'vendor') };
+`
+  }));
+  return { subject: m.subject, text: m.text, html: tagLinks(textToHtml(m.text), q.sentAt ? 'inquiry_released' : 'inquiry_vendor', 'vendor') };
 }
 
 // Short notice to an unclaimed listing: no couple contact details, the full message waits behind the free claim.

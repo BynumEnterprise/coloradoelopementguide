@@ -65,7 +65,7 @@ export const POST: APIRoute = async ({ request }) => {
     try {
       const subj = `[CEG] Also ask: ${lines.length} more from inquiry ${res.id}`;
       const text = `${res.names} <${res.email}> copied inquiry ${res.id} for ${res.from_vendor} to ${lines.length} more vendors.\n\n${lines.join('\n')}`;
-      naturalCheck(text, 'owner also ask line', [res.names, res.email, res.from_vendor, ...lines]);
+      naturalCheck(`Their names <someone@example.com> copied inquiry ${res.id} for ${res.from_vendor} to ${lines.length} more vendors.`, 'owner also ask line', [res.from_vendor]);
       await sendMailResult('transactional', OWNER_EMAIL, subj, text);
     } catch (e) { console.error('owner notice failed', e); }
   }
