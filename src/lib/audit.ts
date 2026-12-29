@@ -14,6 +14,10 @@ export type AuditData = {
   claims_open_48h: number; claims_open_48h_recent?: number; claims_open_48h_vendor_claimed: number;
   orphan_sessions: { id: number; label: string; last_seen: string }[];
   pageviews_7d: number; pageviews_bot_7d: number; pageviews_couple_7d: number;
+  vendor_run_48h?: number; vendor_run_last?: string | null; vendor_run_claims_7d?: number; inbox_unlogged_claims?: number;
+  // 2026-12-29 (audit F): abuse and silence checks. All optional so an older database function still renders.
+  welcome_unsent?: number; welcome_errored?: number; complaints_7d?: number;
+  signups_peak_day?: string | null; signups_peak?: number; signup_requests_peak?: number; site_events_7d?: number;
 };
 
 export type AuditExtras = { resend_sends_7d: number | null; resend_error?: string };
@@ -26,14 +30,14 @@ const hoursAgo = (iso: string | null | undefined): number | null => {
 };
 const h = (n: number | null) => (n == null ? 'never recorded' : n < 48 ? `${Math.round(n)} hours ago` : `${Math.round(n / 24)} days ago`);
 
-export function buildAudit(d: AuditData, x: AuditExtras, date: string): { text: string; flags: number; lines: string[] } {
+export function buildAudit(d: AuditData, x: AuditExtras, date: string): { text: string; flags: number; lines: string[]; total: number } {
   // Free text from the database (session labels, Resend errors) is rendered first; if naturalCheck rejects the result
   // the report is rebuilt without that text so the owner still gets the ten numbers instead of a failed cron.
   try { return render(d, x, date, false); }
   catch (e) { console.warn('self audit rerendered without free text:', String(e).slice(0, 200)); return render(d, x, date, true); }
 }
 
-function render(d: AuditData, x: AuditExtras, date: string, safe: boolean): { text: string; flags: number; lines: string[] } {
+function render(d: AuditData, x: AuditExtras, date: string, safe: boolean): { text: string; flags: number; lines: string[]; total: number } {
   const L: string[] = [];
   const free = (s: string, fallback: string) => (safe ? fallback : String(s ?? '').replace(/[!*]/g, ''));
   let flags = 0;
@@ -72,12 +76,33 @@ function render(d: AuditData, x: AuditExtras, date: string, safe: boolean): { te
   const bot = d.pageviews_7d > 0 ? (d.pageviews_bot_7d / d.pageviews_7d) * 100 : 0;
   line(bot <= 50, `Pageviews 7 days: ${d.pageviews_7d} total, ${d.pageviews_bot_7d} flagged bot (${bot.toFixed(0)} percent), ${d.pageviews_couple_7d} couple side`);
 
+  // 11 daily vendor run (2026-12-29): the Gmail reply review plus research run is done by whichever scheduled task wins
+  // ceg_task_daily_run_claim() that day. Zero finished runs in 48 hours means vendor mail and claims are sitting unread.
+  if (d.vendor_run_48h != null) {
+    const vh = hoursAgo(d.vendor_run_last ?? null);
+    line(d.vendor_run_48h > 0, `Daily vendor run: ${d.vendor_run_48h} finished in 48 hours, last one ${h(vh)}, ${d.vendor_run_claims_7d ?? 0} of 7 days claimed${d.inbox_unlogged_claims ? `, ${d.inbox_unlogged_claims} open claims nobody has looked at` : ''}`);
+  }
+  // 12 welcome queue: a row older than 30 minutes that is not sent, or any row with an error, is a vendor who claimed
+  // and never got the dashboard link.
+  if (d.welcome_unsent != null) line(d.welcome_unsent === 0 && (d.welcome_errored ?? 0) === 0, `Welcome queue: ${d.welcome_unsent} not sent after 30 minutes, ${d.welcome_errored ?? 0} with an error`);
+  // 13 spam complaints: one is already too many for a sender this small.
+  if (d.complaints_7d != null) line(d.complaints_7d === 0, `Spam complaints in 7 days: ${d.complaints_7d}`);
+  // 14 signups per day: organic signups run about two a month, so more than 10 in a day is a script
+  // (195 arrived Dec 13 to 17 and the audit of Dec 20 passed).
+  if (d.signups_peak != null) {
+    const peak = Math.max(d.signups_peak, d.signup_requests_peak ?? 0);
+    line(peak <= 10, `Kit signups: busiest day in 7 days had ${d.signups_peak} confirmed and ${d.signup_requests_peak ?? 0} requests${d.signups_peak_day ? ` (${d.signups_peak_day})` : ''}, limit 10`);
+  }
+  // 15 tracking silence: no site event at all in a week means the tracker broke or no person used the site.
+  if (d.site_events_7d != null) line(d.site_events_7d > 0, `Site events in 7 days: ${d.site_events_7d} (clicks, inquiries and signups from the tracker)`);
+  const total = L.length;
+
   const head = [
     `Colorado Elopement Guide self audit, ${date}`,
-    `${flags === 0 ? 'All ten checks pass.' : `${flags} of 10 checks flagged.`} Numbers are read from the database at run time.`,
+    `${flags === 0 ? `All ${total} checks pass.` : `${flags} of ${total} checks flagged.`} Numbers are read from the database at run time.`,
     ''
   ];
   const tail = ['', flags ? 'Flags are things a session should look at this week. Nothing here changes data on its own.' : 'Nothing needs attention this week.', 'Admin: https://coloradoelopementguide.com/admin'];
   const text = [...head, ...L, ...tail].join('\n').replace(DASHES, ' ').replace(/ {2,}/g, ' ');
-  return { text: naturalCheck(text, 'self audit'), flags, lines: L };
+  return { text: naturalCheck(text, 'self audit'), flags, lines: L, total };
 }

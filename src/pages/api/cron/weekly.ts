@@ -258,7 +258,10 @@ export const GET: APIRoute = async ({ request }) => {
       const date = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Denver' });
       const text = buildDigest(await rpc<any>('ceg_cron_digest', { p_secret: secret }), run, date);
       run.digest_words = text.split(/\s+/).length;
-      if (!dry) { const res = await sendMailResult('transactional', OWNER_EMAIL, `CEG weekly: ${date}`, text); run.digest_sent = res.ok; if (!res.ok) run.digest_error = res.error; }
+      if (!dry) {
+        try { run.report_id = await rpc('ceg_cron_owner_report', { p_secret: secret, p_kind: 'digest', p_subject: `CEG weekly: ${date}`, p_body: text }); } catch (e) { run.report_error = String(e).slice(0, 200); }
+        const res = await sendMailResult('transactional', OWNER_EMAIL, `CEG weekly: ${date}`, text); run.digest_sent = res.ok; if (!res.ok) run.digest_error = res.error;
+      }
       else run.digest_preview = text;
     } catch (e) { run.digest_error = String(e).slice(0, 300); run.ok = false; }
     run.ms = Date.now() - started;
@@ -366,6 +369,8 @@ export const GET: APIRoute = async ({ request }) => {
     const text = buildDigest(digest, run, date);
     run.digest_words = text.split(/\s+/).length;
     if (!dry) {
+      // Stored before it is mailed, so the digest exists even when the inbox filters it (p2_owner_reports).
+      try { run.report_id = await rpc('ceg_cron_owner_report', { p_secret: secret, p_kind: 'digest', p_subject: `CEG weekly: ${date}`, p_body: text }); } catch (e) { run.report_error = String(e).slice(0, 200); }
       const res = await sendMailResult('transactional', OWNER_EMAIL, `CEG weekly: ${date}`, text);
       run.digest_sent = res.ok; if (!res.ok) run.digest_error = res.error;
     } else run.digest_preview = text;

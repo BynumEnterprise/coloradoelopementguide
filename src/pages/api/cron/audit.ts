@@ -4,7 +4,7 @@ import { json, rpc, authSecret, cronAuthorized, fetchWithTimeout } from '../../.
 import { sendMailResult, OWNER_EMAIL } from '../../../lib/mail';
 import { buildAudit, type AuditData } from '../../../lib/audit';
 
-// Sunday self audit (S10, Vercel cron 13:00 UTC Sunday). Ten PASS or FLAG checks over the week, computed by
+// Sunday self audit (S10, Vercel cron 13:00 UTC Sunday). Sixteen PASS or FLAG lines over the week, computed by
 // ceg_cron_self_audit (SECURITY DEFINER) and rendered by src/lib/audit.ts. Emails the owner, writes one
 // fleet.decisions row and stamps p2_config.cron_audit_last_ran. ?dry=1 returns the report without sending or writing.
 async function resendSends7d(): Promise<{ sends: number | null; error?: string }> {
@@ -14,7 +14,10 @@ async function resendSends7d(): Promise<{ sends: number | null; error?: string }
   let sends = 0, after = '';
   try {
     // Same paging as the bounces stage in daily.ts: newest first, stop at the first page older than the window.
-    for (let page = 0; page < 10; page++) {
+    // The account is shared with busier sites, so ten pages covered about two days and the bounce rate was computed
+    // over too few sends (audit 2026-12-29). Page back the full week inside a 40 second budget.
+    const t0 = Date.now();
+    for (let page = 0; page < 120 && Date.now() - t0 < 40_000; page++) {
       const r = await fetchWithTimeout(`https://api.resend.com/emails?limit=100${after ? `&after=${after}` : ''}`, 15_000, { headers: { Authorization: `Bearer ${key}` } });
       if (!r.ok) throw new Error(`resend list ${r.status}`);
       const body: any = await r.json();
@@ -47,16 +50,18 @@ export const GET: APIRoute = async ({ request }) => {
     const data = await rpc<AuditData>('ceg_cron_self_audit', { p_secret: secret });
     const rs = await resendSends7d();
     const date = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Denver' });
-    const { text, flags, lines } = buildAudit(data, { resend_sends_7d: rs.sends, resend_error: rs.error }, date);
+    const { text, flags, lines, total } = buildAudit(data, { resend_sends_7d: rs.sends, resend_error: rs.error }, date);
     run.flags = flags; run.words = text.split(/\s+/).length; run.lines = lines;
     if (dry) run.preview = text;
     else {
+      // The report is stored before it is mailed, so it exists even when the inbox filters it (p2_owner_reports).
+      try { run.report_id = await rpc('ceg_cron_owner_report', { p_secret: secret, p_kind: 'audit', p_subject: '[CEG] Sunday self audit', p_body: text }); } catch (e) { run.report_error = String(e).slice(0, 200); }
       const res = await sendMailResult('transactional', OWNER_EMAIL, '[CEG] Sunday self audit', text);
       run.sent = res.ok; if (!res.ok) { run.send_error = res.error; run.ok = false; }
       try {
         run.decision_id = await rpc('ceg_cron_decision', {
           p_secret: secret,
-          p_decision: `Sunday self audit ${date}: ${flags === 0 ? 'all 10 checks pass' : `${flags} of 10 flagged`}`,
+          p_decision: `Sunday self audit ${date}: ${flags === 0 ? `all ${total} checks pass` : `${flags} of ${total} flagged`}`,
           p_reasoning: lines.join(' | ').slice(0, 3900),
           p_expected: 'Flags get picked up by the next session; the audit runs again next Sunday.'
         });
