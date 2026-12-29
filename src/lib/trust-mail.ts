@@ -35,12 +35,14 @@ export function renderReplyReminder(r: ReplyReminder): RenderedMail {
   const business = displayName(r.vendor_name);
   const names = String(r.names || 'A couple').trim();
   const when = fmtDateLong(r.wedding_date);
+  // created_at here is the day the vendor got the email (ceg_cron_reply_reminders_due returns released_at for an
+  // inquiry that was released after a claim or delivered late), so the count below is days since delivery.
   const days = Math.max(2, Math.floor((Date.now() - Date.parse(r.created_at)) / 86_400_000));
   const { subject, text } = renderOurs(`reply reminder (${r.slug})`, { names, email: r.couple_email }, [r.vendor_name, business], f => ({
     subject: `Did you get a chance to answer ${f.names}?`,
     text: `${greetingFor(r.email, business)}
 
-${days === 2 ? "Two" : days} days ago ${f.names} asked about ${business} through Colorado Elopement Guide${when ? `, for a wedding on ${when}` : ''}. I have not seen a reply marked yet, so this is a small nudge in case the email got buried.
+${days === 2 ? "Two" : days} days ago we sent you a note from ${f.names}, who asked about ${business} through Colorado Elopement Guide${when ? `, for a wedding on ${when}` : ''}. I have not seen a reply marked yet, so this is a small nudge in case the email got buried.
 
 You can write back to them at ${f.email}. Their message is also in your dashboard, and this link signs you in:
 ${SITE_URL}/vd/${r.token}
