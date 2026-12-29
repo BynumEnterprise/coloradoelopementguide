@@ -183,7 +183,11 @@ export const GET: APIRoute = async ({ request }) => {
       const since = Date.now() - 4 * 86_400_000;
       const bad: { id: string; to: string; subject: string; last_event: string; created_at: string }[] = [];
       let after = '';
-      for (let page = 0; page < 4; page++) {
+      // The Resend account is shared with other sites that send about 450 emails a day, so four pages covered less
+      // than one day and late bounces and complaints were missed (audit 2026-12-29: 2 complaints and 7 bounces never
+      // reached p2_suppressions). Page back the full four days, up to 60 pages, inside a 40 second budget.
+      const t0 = Date.now();
+      for (let page = 0; page < 60 && Date.now() - t0 < 40_000; page++) {
         const r = await fetchWithTimeout(`https://api.resend.com/emails?limit=100${after ? `&after=${after}` : ''}`, 15_000, { headers: { Authorization: `Bearer ${key}` } });
         if (!r.ok) throw new Error(`resend list ${r.status}`);
         const body: any = await r.json();
