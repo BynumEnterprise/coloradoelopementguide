@@ -1,6 +1,6 @@
 export const prerender = false;
 import type { APIRoute } from 'astro';
-import { json, rpc, authSecret, cronAuthorized, fetchWithTimeout } from '../../../lib/cron';
+import { json, rpc, authSecret, cronAuthorized, resendListPage } from '../../../lib/cron';
 import { sendMailResult, OWNER_EMAIL } from '../../../lib/mail';
 import { buildAudit, type AuditData } from '../../../lib/audit';
 
@@ -11,17 +11,15 @@ async function resendSends7d(): Promise<{ sends: number | null; error?: string }
   const key = process.env.RESEND_API_KEY ?? import.meta.env.RESEND_API_KEY;
   if (!key) return { sends: null, error: 'no RESEND_API_KEY' };
   const since = Date.now() - 7 * 86_400_000;
-  let sends = 0, after = '';
+  let sends = 0, after = '', complete = false;
   try {
     // Same paging as the bounces stage in daily.ts: newest first, stop at the first page older than the window.
     // The account is shared with busier sites, so ten pages covered about two days and the bounce rate was computed
-    // over too few sends (audit 2026-12-29). Page back the full week inside a 40 second budget.
+    // over too few sends (audit 2026-12-29). Page back the full week, paced for Resend's rate limit.
     const t0 = Date.now();
-    for (let page = 0; page < 120 && Date.now() - t0 < 40_000; page++) {
-      const r = await fetchWithTimeout(`https://api.resend.com/emails?limit=100${after ? `&after=${after}` : ''}`, 15_000, { headers: { Authorization: `Bearer ${key}` } });
-      if (!r.ok) throw new Error(`resend list ${r.status}`);
-      const body: any = await r.json();
-      const rows: any[] = Array.isArray(body?.data) ? body.data : [];
+    for (let page = 0; page < 120 && Date.now() - t0 < 120_000; page++) {
+      const pg = await resendListPage(key, after);
+      const rows = pg.rows;
       if (!rows.length) break;
       for (const m of rows) {
         if (!String(m.from || '').includes('coloradoelopementguide')) continue;
@@ -29,9 +27,11 @@ async function resendSends7d(): Promise<{ sends: number | null; error?: string }
         sends++;
       }
       const last = rows[rows.length - 1];
-      if (!body.has_more || !last || Date.parse(last.created_at) < since) break;
+      if (!pg.has_more || !last || Date.parse(last.created_at) < since) { complete = true; break; }
       after = last.id;
     }
+    // A partial count would overstate the bounce rate, so an incomplete read falls back to the database estimate.
+    if (!complete) return { sends: null, error: 'Resend log not read to the end of the week' };
     return { sends };
   } catch (e) { return { sends: null, error: String(e).slice(0, 120) }; }
 }

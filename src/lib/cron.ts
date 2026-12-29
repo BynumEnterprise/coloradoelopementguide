@@ -72,3 +72,21 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i:
   await Promise.all(workers);
   return out;
 }
+
+// One page of the Resend send log, paced for Resend's limit of two requests a second (added 2026-12-29: paging the
+// shared log back several days without a pause answered 429 after ten pages and failed the whole bounce stage).
+// Waits 600 ms before each page after the first and retries a 429 or 5xx up to four times with a growing pause.
+export async function resendListPage(key: string, after: string): Promise<{ rows: any[]; has_more: boolean }> {
+  if (after) await sleep(600);
+  let lastStatus = 0;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (attempt) await sleep(1200 * attempt);
+    const r = await fetchWithTimeout(`https://api.resend.com/emails?limit=100${after ? `&after=${after}` : ''}`, 15_000, { headers: { Authorization: `Bearer ${key}` } });
+    lastStatus = r.status;
+    if (r.status === 429 || r.status >= 500) continue;
+    if (!r.ok) throw new Error(`resend list ${r.status}`);
+    const body: any = await r.json();
+    return { rows: Array.isArray(body?.data) ? body.data : [], has_more: Boolean(body?.has_more) };
+  }
+  throw new Error(`resend list ${lastStatus} after retries`);
+}

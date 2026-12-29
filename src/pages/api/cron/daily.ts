@@ -1,6 +1,6 @@
 export const prerender = false;
 import type { APIRoute } from 'astro';
-import { json, rpc, sleep, authSecret, cronAuthorized, fetchWithTimeout, mapLimit, fireDeployHook } from '../../../lib/cron';
+import { json, rpc, sleep, authSecret, cronAuthorized, fetchWithTimeout, mapLimit, fireDeployHook, resendListPage } from '../../../lib/cron';
 import { sendMailResult } from '../../../lib/mail';
 import { renderV4, renderDrip, renderFollowup, renderActivation, FEATURED_PITCHES_PAUSED, type OutreachVendor, type DripUser, type FollowupVendor, type ActivationUser, type RegionDemand, type VendorDemand } from '../../../lib/outreach';
 import { renderNurture, sendCoupleMail, type NurtureRecipient } from '../../../lib/couple-mail';
@@ -185,13 +185,14 @@ export const GET: APIRoute = async ({ request }) => {
       let after = '';
       // The Resend account is shared with other sites that send about 450 emails a day, so four pages covered less
       // than one day and late bounces and complaints were missed (audit 2026-12-29: 2 complaints and 7 bounces never
-      // reached p2_suppressions). Page back the full four days, up to 60 pages, inside a 40 second budget.
+      // reached p2_suppressions). Page back the full four days, paced for Resend's rate limit (resendListPage), inside a 90 second budget.
       const t0 = Date.now();
-      for (let page = 0; page < 60 && Date.now() - t0 < 40_000; page++) {
-        const r = await fetchWithTimeout(`https://api.resend.com/emails?limit=100${after ? `&after=${after}` : ''}`, 15_000, { headers: { Authorization: `Bearer ${key}` } });
-        if (!r.ok) throw new Error(`resend list ${r.status}`);
-        const body: any = await r.json();
-        const rows: any[] = Array.isArray(body?.data) ? body.data : [];
+      // A page that still fails after the retries ends the paging; what was read so far is processed, not thrown away.
+      for (let page = 0; page < 80 && Date.now() - t0 < 90_000; page++) {
+        let pg: { rows: any[]; has_more: boolean };
+        try { pg = await resendListPage(key, after); }
+        catch (e) { b.paging_stopped = String(e).slice(0, 120); b.pages = page; if (page === 0) throw e; break; }
+        const rows = pg.rows;
         if (!rows.length) break;
         b.scanned = (b.scanned as number) + rows.length;
         for (const m of rows) {
@@ -202,7 +203,8 @@ export const GET: APIRoute = async ({ request }) => {
           bad.push({ id: m.id, to, subject: String(m.subject || '').replace(/;/g, ',').slice(0, 200), last_event: m.last_event, created_at: m.created_at });
         }
         const last = rows[rows.length - 1];
-        if (!body.has_more || !last || Date.parse(last.created_at) < since) break;
+        b.oldest = last?.created_at;
+        if (!pg.has_more || !last || Date.parse(last.created_at) < since) { b.complete = true; break; }
         after = last.id;
       }
       b.bad = bad.length;
